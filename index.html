@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cálculo AHP - Método de Jerarquía Analítica</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        h1 { color: #333; }
+        input, button { margin: 10px 0; }
+        pre { background: #f4f4f4; padding: 10px; border: 1px solid #ccc; }
+        .result { margin-top: 20px; }
+        a { color: blue; text-decoration: underline; }
+    </style>
+</head>
+<body>
+    <h1>Cálculo AHP - Método de Jerarquía Analítica</h1>
+    <p>Sube un archivo CSV con la matriz de comparación (sin encabezados). El archivo debe contener números, fracciones o números mixtos (ej: "1 1/2").</p>
+    <input type="file" id="csvFile" accept=".csv">
+    <button onclick="procesarCSV()">Calcular</button>
+    <div id="output" class="result"></div>
+
+    <script>
+        function convertirAFloat(valor) {
+            // Convierte una cadena que representa una fracción o un número mixto a un flotante.
+            valor = String(valor).trim().replace(',', '.'); // Reemplazar coma por punto
+            if (valor.includes(' ') && valor.includes('/')) {
+                try {
+                    const partes = valor.split(' ');
+                    const entero = parseFloat(partes[0]);
+                    const fraccion = partes[1];
+                    const [numerador, denominador] = fraccion.split('/').map(Number);
+                    return entero + (numerador / denominador);
+                } catch (e) {
+                    return NaN;
+                }
+            } else if (valor.includes('/')) {
+                try {
+                    const [numerador, denominador] = valor.split('/').map(Number);
+                    return numerador / denominador;
+                } catch (e) {
+                    return NaN;
+                }
+            }
+            return parseFloat(valor);
+        }
+
+        function extraerMatrizDeCSV(contenidoCSV) {
+            // Parsea el CSV y extrae la matriz
+            const resultados = Papa.parse(contenidoCSV, { header: false, skipEmptyLines: true });
+            const matriz = [];
+            resultados.data.forEach(fila => {
+                const filaConvertida = fila.map(convertirAFloat);
+                matriz.push(filaConvertida);
+            });
+            return matriz;
+        }
+
+        function normalizarMatriz(matriz) {
+            // Normaliza la matriz dividiendo cada elemento por la suma de su COLUMNA.
+            const nFilas = matriz.length;
+            if (nFilas === 0) return [];
+            const nCols = matriz[0].length;
+            if (nCols === 0) return [];
+
+            // Calcular la suma de cada columna
+            const sumasColumnas = new Array(nCols).fill(0);
+            for (let j = 0; j < nCols; j++) {
+                for (let i = 0; i < nFilas; i++) {
+                    sumasColumnas[j] += matriz[i][j];
+                }
+            }
+
+            const matrizNormalizada = [];
+            for (let i = 0; i < nFilas; i++) {
+                const filaNormalizada = [];
+                for (let j = 0; j < nCols; j++) {
+                    const elemento = matriz[i][j];
+                    const sumaCol = sumasColumnas[j];
+                    filaNormalizada.push(sumaCol !== 0 ? elemento / sumaCol : 0.0);
+                }
+                matrizNormalizada.push(filaNormalizada);
+            }
+            return matrizNormalizada;
+        }
+
+        function calcularAwEntreW(matriz, w) {
+            // Calcula el cociente elemento a elemento (A * w) / w
+            const n = matriz.length;
+            const productoAw = new Array(n).fill(0.0);
+            for (let i = 0; i < n; i++) {
+                let suma = 0;
+                for (let j = 0; j < n; j++) {
+                    suma += matriz[i][j] * w[j];
+                }
+                productoAw[i] = suma;
+            }
+            const resultado = new Array(n);
+            for (let i = 0; i < n; i++) {
+                resultado[i] = w[i] !== 0 ? productoAw[i] / w[i] : 0.0;
+            }
+            return resultado;
+        }
+
+        function descargarCSV(contenido, nombreArchivo) {
+            // Crea un blob y un enlace para descargar el CSV
+            const blob = new Blob([contenido], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const enlace = document.createElement('a');
+            enlace.href = url;
+            enlace.download = nombreArchivo;
+            enlace.style.display = 'none';
+            document.body.appendChild(enlace);
+            enlace.click();
+            document.body.removeChild(enlace);
+            URL.revokeObjectURL(url);
+        }
+
+        function procesarCSV() {
+            const fileInput = document.getElementById('csvFile');
+            const output = document.getElementById('output');
+            if (!fileInput.files[0]) {
+                output.innerHTML = '<p style="color: red;">Por favor, selecciona un archivo CSV.</p>';
+                return;
+            }
+
+            const file = fileInput.files[0];
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const contenido = e.target.result;
+                    const matrizFinal = extraerMatrizDeCSV(contenido);
+                    const n = matrizFinal.length;
+
+                    // Verificar si es cuadrada
+                    if (n === 0 || matrizFinal.some(fila => fila.length !== n)) {
+                        throw new Error('La matriz no es cuadrada o está vacía.');
+                    }
+
+                    let html = '<h2>Resultados del Cálculo AHP</h2>';
+
+                    // 1. Matriz extraída
+                    html += '<h3>1. Matriz extraída (A):</h3><pre>';
+                    matrizFinal.forEach(fila => {
+                        html += fila.map(x => x.toFixed(4)).join(' | ') + '\n';
+                    });
+                    html += '</pre><hr>';
+
+                    html += `<p>Tamaño de la matriz: ${n}</p><hr>`;
+
+                    // 2. Matriz normalizada
+                    const matrizNormalizada = normalizarMatriz(matrizFinal);
+                    html += '<h3>2. Matriz normalizada (A_normalizada):</h3><pre>';
+                    matrizNormalizada.forEach(fila => {
+                        html += fila.map(x => x.toFixed(4)).join(' | ') + '\n';
+                    });
+                    html += '</pre><hr>';
+
+                    // 3. Vector de pesos
+                    const vectorW = matrizNormalizada.map(fila => fila.reduce((a, b) => a + b, 0) / n);
+                    html += '<h3>3. Vector de pesos (w):</h3><pre>';
+                    vectorW.forEach((peso, i) => {
+                        html += `w[${i+1}] = ${peso.toFixed(4)}\n`;
+                    });
+                    html += '</pre>';
+
+                    // Crear contenido CSV para el vector de pesos
+                    const csvPesos = vectorW.map(p => p.toFixed(4)).join(',');
+                    html += `<p><a href="#" onclick="descargarCSV('${csvPesos}', 'vector_pesos.csv')">Descargar vector de pesos como CSV</a></p><hr>`;
+
+                    // 4. Vector cociente
+                    const vectorCociente = calcularAwEntreW(matrizFinal, vectorW);
+                    html += '<h3>4. Vector cociente (A * w) / w:</h3><pre>';
+                    vectorCociente.forEach((valor, i) => {
+                        html += `Cociente[${i+1}] = ${valor.toFixed(4)}\n`;
+                    });
+                    html += '</pre><hr>';
+
+                    // 5. Lambda max
+                    const lambdaMax = vectorCociente.reduce((a, b) => a + b, 0) / n;
+                    html += `<h3>5. Lambda max:</h3><p>Lambda max = ${lambdaMax.toFixed(4)}</p><hr>`;
+
+                    // 6. Índices de Consistencia
+                    const IC = n > 1 ? (lambdaMax - n) / (n - 1) : 0.0;
+                    const riValores = {1: 0.0, 2: 0.0, 3: 0.58, 4: 0.90, 5: 1.12, 6: 1.24, 7: 1.32, 8: 1.41, 9: 1.45, 10: 1.49};
+                    const riValor = n <= 10 ? riValores[n] : 1.98 * ((n - 2) / n);
+                    const RC = riValor !== 0 ? IC / riValor : 0.0;
+                    html += '<h3>6. Índices de Consistencia:</h3>';
+                    html += `<p>Índice de Consistencia (IC) = ${IC.toFixed(4)}</p>`;
+                    html += `<p>Índice de Aleatoriedad (RI) = ${riValor.toFixed(4)}</p>`;
+                    html += `<p>Razón de Consistencia (RC) = ${RC.toFixed(4)}</p>`;
+                    if (RC < 0.1) {
+                        html += '<p style="color: green;">La matriz es consistente (RC < 0.1).</p>';
+                    } else {
+                        html += '<p style="color: red;">La matriz no es consistente (RC >= 0.1). Revisa las comparaciones.</p>';
+                    }
+                    html += '<hr>';
+
+                    // Resumen
+                    html += '<h3>Resumen de Resultados:</h3>';
+                    html += `<p>Vector de pesos (w): [${vectorW.map(p => p.toFixed(4)).join(', ')}]</p>`;
+
+                    output.innerHTML = html;
+                } catch (error) {
+                    output.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+                }
+            };
+            reader.readAsText(file);
+        }
+    </script>
+</body>
+</html>
